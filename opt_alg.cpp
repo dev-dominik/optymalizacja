@@ -1,818 +1,937 @@
-#include"opt_alg.h"
+#include "opt_alg.h"
+#include <algorithm>
+#include <cmath>
+#include <vector>
 
-solution MC(matrix(*ff)(matrix, matrix, matrix), int N, matrix lb, matrix ub, double epsilon, int Nmax, matrix ud1, matrix ud2)
-{
-	// Zmienne wej?ciowe:
-	// ff - wska?nik do funkcji celu
-	// N - liczba zmiennych funkcji celu
-	// lb, ub - dolne i g?rne ograniczenie
-	// epslion - zak??dana dok?adno?? rozwi?zania
-	// Nmax - maksymalna liczba wywo?a? funkcji celu
-	// ud1, ud2 - user data
-	try
-	{
-		solution Xopt;
-		Xopt = rand_mat(N);									// losujemy macierz Nx1 stosuj?c rozk?ad jednostajny na przedziale [0,1]
-		for (int i = 0; i < N; ++i)							// przeskalowywujemy rozwi?zanie do przedzia?u [lb, ub]
-			Xopt.x(i) = (ub(i) - lb(i)) * Xopt.x(i) + lb(i);
-		Xopt.fit_fun(ff, ud1, ud2);							// obliczamy warto?? funkcji celu
-		Xopt.ud = (Xopt.y);									// warto?? funckji celu zapami?tujemy w macierzy ud
-		if (Xopt.y < epsilon)								// sprawdzamy 1. kryterium stopu
-		{
-			Xopt.flag = 1;
-			return Xopt;
-		}
-		solution X;
-		while (true)
-		{
-			X = rand_mat(N);									// losujemy macierz Nx1 stosuj?c rozk?ad jednostajny na przedziale [0,1]
-			for (int i = 0; i < N; ++i)							// przeskalowywujemy rozwi?zanie do przedzia?u [lb, ub]
-				X.x(i) = (ub(i) - lb(i)) * X.x(i) + lb(i);
-			X.fit_fun(ff, ud1, ud2);							// obliczmy warto?? funkcji celu
-			if (X.y < Xopt.y)
-			{
-				Xopt = X;
-				if (Xopt.y < epsilon)							// sprawdzmy 1. kryterium stopu
-				{
-					Xopt.flag = 1;								// flaga = 1 ozancza znalezienie rozwi?zanie z zadan? dok?adno?ci?
-					break;
-				}
-			}
-			if (solution::f_calls > Nmax)						// sprawdzmy 2. kryterium stopu
-			{
-				Xopt.flag = 0;									// flaga = 0 ozancza przekroczenie maksymalnej liczby wywo?a? funkcji celu
-				break;
-			}
-			Xopt.ud.add_row(Xopt.y);							// warto?? funckji dodajemy jako kolejny wiersz macierzy ud
-		}
-		Xopt.ud.add_row(Xopt.y);
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution MC(...):\n" + ex_info);
-	}
-}
-
-double* expansion(matrix(*ff)(matrix, matrix, matrix), double x0, double d, double alpha, int Nmax, matrix ud1, matrix ud2)
-{
-	try
-	{
-		//kod
-		if (d <= 0 || alpha <= 1 || Nmax <= 0)
-			throw string("Niepoprawne parametry ekspansji");
-		//koniec
-		double* p = new double[2] { 0, 0 };
-		//kod
-		
-		auto f = [&](double x) { solution X(x); X.fit_fun(ff, ud1, ud2); return m2d(X.y); };
-		double x1 = x0 + d;
-		double y0 = f(x0), y1 = f(x1);
-		if (y1 == y0) { p[0] = x0; p[1] = x1; return p; }
-		if (y1 > y0)
-		{
-			d = -d; x1 = x0 + d; y1 = f(x1);
-			if (y1 >= y0)
-			{
-				p[0] = min(x1, x0 - d); p[1] = max(x1, x0 - d);
-				return p;
-			}
-		}
-		double x_prev = x0, x_curr = x1, y_curr = y1;
-		for (int i = 1; solution::f_calls < Nmax; ++i)
-		{
-			double x_next = x0 + pow(alpha, i) * d;
-			double y_next = f(x_next);
-			if (y_next >= y_curr)
-			{
-				p[0] = min(x_prev, x_next);
-				p[1] = max(x_prev, x_next);
-				return p;
-			}
-			x_prev = x_curr; x_curr = x_next; y_curr = y_next;
-		}
-		delete[] p;
-		throw string("Przekroczono Nmax w metodzie ekspansji");
-		
-		//return p;
-	}
-	catch (string ex_info)
-	{
-		throw ("double* expansion(...):\n" + ex_info);
-	}
-}
-
-solution fib(matrix(*ff)(matrix, matrix, matrix), double a, double b, double epsilon, matrix ud1, matrix ud2)
-{
-	try
-	{
-		solution Xopt;
-		//kod
-		if (epsilon <= 0 || a >= b)
-			throw string("Niepoprawny przedzial lub epsilon");
-
-		vector<double> F = { 0, 1 };
-
-		while (F.back() <= (b - a) / epsilon)
-		{
-			int n = (int)F.size();
-			F.push_back(F[n - 1] + F[n - 2]);
-		}
-
-		int k = (int)F.size() - 1;
-
-		double ai = a, bi = b;
-
-		double c = bi - F[k - 1] / F[k] * (bi - ai);
-		double d = ai + bi - c;
-
-		matrix historia;
-		bool pierwsza = true;
-
-		for (int i = 0; i <= k - 3; i++)
-		{
-			solution C(c), D(d);
-
-			if (pierwsza)
-			{
-				historia = bi - ai;
-				pierwsza = false;
-			}
-			else
-				historia.add_row(bi - ai);
-
-			C.fit_fun(ff, ud1, ud2);
-			D.fit_fun(ff, ud1, ud2);
-
-			if (C.y < D.y)
-			{
-				bi = d;
-			}
-			else
-			{
-				ai = c;
-			}
-
-			c = bi - F[k - i - 2] / F[k - i - 1] * (bi - ai);
-			d = ai + bi - c;
-		}
-
-		Xopt.x = c;
-		Xopt.fit_fun(ff, ud1, ud2);
-		Xopt.flag = 1;
-		//koniec 
-
-		historia.add_row(bi - ai);
-		Xopt.ud = historia;
-		
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution fib(...):\n" + ex_info);
-	}
-
-}
-
-solution lag(matrix(*ff)(matrix, matrix, matrix), double a, double b, double epsilon, double gamma, int Nmax, matrix ud1, matrix ud2)
-{
-	try
-	{
-		solution Xopt;
-		//Tu wpisz kod funkcji
-		if (a >= b || epsilon <= 0 || gamma <= 0 || Nmax <= 0)
-			throw string("Niepoprawne parametry metody Lagrange'a");
-		double c = (a + b) / 2, d = c, d_prev = c;
-		matrix historia; bool pierwsza = true;
-		for (int i = 0; ; ++i)
-		{
-			if (pierwsza) { historia = b - a; pierwsza = false; }
-			else historia.add_row(b - a);
-			if (solution::f_calls + 4 > Nmax) { Xopt.flag = 0; break; }
-			solution A(a), B(b), C(c);
-			A.fit_fun(ff, ud1, ud2); B.fit_fun(ff, ud1, ud2); C.fit_fun(ff, ud1, ud2);
-			double fa = m2d(A.y), fb = m2d(B.y), fc = m2d(C.y);
-			double l = fa * (b * b - c * c) + fb * (c * c - a * a) + fc * (a * a - b * b);
-			double m = fa * (b - c) + fb * (c - a) + fc * (a - b);
-			if (m <= 0 || !isfinite(m)) { Xopt.flag = -1; break; }
-			d = 0.5 * l / m;
-			if (!isfinite(d) || d <= a || d >= b || d == c) { Xopt.flag = -1; break; }
-			solution D(d); D.fit_fun(ff, ud1, ud2);
-			if (d < c)
-			{
-				if (D.y < C.y) { b = c; c = d; }
-				else a = d;
-			}
-			else
-			{
-				if (D.y < C.y) { a = c; c = d; }
-				else b = d;
-			}
-			if (b - a < epsilon || (i > 0 && abs(d - d_prev) < gamma))
-			{
-				Xopt.flag = 1; break;
-			}
-			d_prev = d;
-		}
-		historia.add_row(b - a);
-		Xopt.x = (Xopt.flag == 1) ? d : c;
-		Xopt.fit_fun(ff, ud1, ud2);
-		Xopt.ud = historia;
-		//koniec
-
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution lag(...):\n" + ex_info);
-	}
-}
-
-solution HJ(matrix(*ff)(matrix, matrix, matrix), matrix x0, double s, double alpha, double epsilon, int Nmax, matrix ud1, matrix ud2)
-{
-    try
-    {
-        solution Xopt;             // Obiekt przechowuj?cy wynik optymalizacji
-
-        Xopt.ud = trans(x0);       // Zapisujemy punkt pocz?tkowy do historii punktów
-
-        solution XB(x0), XB_old, X;
-        // XB     - aktualny punkt bazowy (najlepszy znaleziony punkt)
-        // XB_old - poprzedni punkt bazowy
-        // X      - punkt próbny, który b?dziemy sprawdza?
-
-        XB.fit_fun(ff, ud1, ud2);  // Obliczamy warto?? funkcji celu w punkcie pocz?tkowym
-
-        while (true)              // G?ówna p?tla algorytmu
-        {
-            // ETAP 1: POSZUKIWANIE PRÓBNE
-            // Sprawdzamy, czy mo?na poprawi? wynik, przesuwaj?c si?
-            // o krok s wzd?u? poszczególnych osi uk?adu wspó?rz?dnych.
-            // Robi to funkcja HJ_trial().
-
-            X = HJ_trial(ff, XB, s, ud1, ud2);
-
-            if (X.y < XB.y)       // Je?eli znaleziono punkt lepszy od bazowego
-            {
-                // ETAP 2: RUCH ROBOCZY
-                // Skoro znale?li?my popraw?, próbujemy kontynuowa?
-                // poszukiwanie w kierunku, w którym funkcja mala?a.
-
-                while (true)
-                {
-                    XB_old = XB;  // Zapami?tujemy poprzedni punkt bazowy
-                    XB = X;      // Nowy, lepszy punkt staje si? punktem bazowym
-
-                    // Zapisujemy wspó?rz?dne nowego punktu bazowego do historii
-                    // trans() zamienia wektor kolumnowy na wiersz,
-                    // dzi?ki czemu ka?dy punkt zajmuje osobny wiersz macierzy.
-                    Xopt.ud.add_row(trans(XB.x));
-
-                    // Wyznaczamy nowy punkt w kierunku poprzedniej poprawy:
-                    //
-                    // X = XB + (XB - XB_old)
-                    // X = 2*XB - XB_old
-                    //
-                    // Przyk?ad:
-                    // XB_old = (1, 2)
-                    // XB     = (2, 3)
-                    // X      = (3, 4)
-                    //
-                    // Przesuwamy si? dalej w tym samym kierunku.
-
-                    X.x = 2.0 * XB.x - XB_old.x;
-
-                    X.fit_fun(ff, ud1, ud2);  // Obliczamy funkcj? celu w nowym punkcie
-
-                    // Wykonujemy kolejne poszukiwanie próbne wokó? nowego punktu.
-                    // Mo?e ono jeszcze bardziej poprawi? znalezione rozwi?zanie.
-                    X = HJ_trial(ff, X, s, ud1, ud2);
-
-                    // Je?eli nowy punkt nie jest lepszy od aktualnego bazowego,
-                    // ko?czymy ruch roboczy i wracamy do g?ównej p?tli.
-                    if (X.y >= XB.y)
-                        break;
-
-                    // Sprawdzamy, czy przekroczono dopuszczaln?
-                    // liczb? wywo?a? funkcji celu.
-                    if (solution::f_calls > Nmax)
-                    {
-                        Xopt = XB;       // Zwracamy najlepszy znaleziony punkt
-                        Xopt.flag = 0;  // Flaga 0 oznacza przekroczenie limitu
-                        return Xopt;    // Ko?czymy optymalizacj?
-                    }
-                }
-            }
-            else
-            {
-                // Je?eli poszukiwanie próbne nie przynios?o poprawy,
-                // zmniejszamy d?ugo?? kroku.
-                //
-                // Przyk?ad:
-                // s = 0.5, alpha = 0.5
-                // nowy krok: s = 0.25
-                //
-                // Dzi?ki temu mo?emy dok?adniej przeszukiwa?
-                // otoczenie aktualnego punktu bazowego.
-                s *= alpha;
-            }
-
-            // PIERWSZE KRYTERIUM STOPU
-            // Je?eli krok jest mniejszy od zadanej dok?adno?ci,
-            // uznajemy, ?e znale?li?my rozwi?zanie.
-            if (s < epsilon)
-            {
-                Xopt = XB;       // Zapisujemy najlepszy znaleziony punkt
-                Xopt.flag = 1;   // Flaga 1 oznacza prawid?owe zako?czenie
-                break;
-            }
-
-            // DRUGIE KRYTERIUM STOPU
-            // Ko?czymy, je?eli wykorzystali?my limit wywo?a? funkcji celu.
-            if (solution::f_calls > Nmax)
-            {
-                Xopt = XB;
-                Xopt.flag = 0;  // Nie osi?gni?to kryterium dok?adno?ci
-                break;
-            }
+solution MC(matrix (*ff)(matrix, matrix, matrix), int N, matrix lb, matrix ub, double epsilon, int Nmax, matrix ud1,
+            matrix ud2) {
+    // Zmienne wejsciowe:
+    // ff - wskaznik do funkcji celu
+    // N - liczba zmiennych funkcji celu
+    // lb, ub - dolne i gorne ograniczenie
+    // epsilon - zakladana dokladnosc rozwiazania
+    // Nmax - maksymalna liczba wywolan funkcji celu
+    // ud1, ud2 - user data
+    try {
+        solution Xopt;
+        Xopt = rand_mat(N);
+        for (int i = 0; i < N; ++i)
+            Xopt.x(i) = (ub(i) - lb(i)) * Xopt.x(i) + lb(i);
+        Xopt.fit_fun(ff, ud1, ud2);
+        Xopt.ud = (Xopt.y);
+        if (Xopt.y < epsilon) {
+            Xopt.flag = 1;
+            return Xopt;
         }
-
-        return Xopt;             // Zwracamy wynik optymalizacji
-    }
-    catch (string ex_info)
-    {
-        // Przechwytujemy b??d i dodajemy informacj?,
-        // ?e wyst?pi? on podczas dzia?ania funkcji HJ().
-        throw ("solution HJ(...):\n" + ex_info);
-    }
-}
-
-// Metoda Hooke'a-Jeevesa (HJ)
-// ff      - wska?nik do funkcji celu
-// x0      - punkt pocz?tkowy optymalizacji
-// s       - pocz?tkowa d?ugo?? kroku poszukiwania
-// alpha   - wspó?czynnik zmniejszania kroku (np. 0.5)
-// epsilon - dok?adno??, przy której ko?czymy optymalizacj?
-// Nmax    - maksymalna liczba wywo?a? funkcji celu
-// ud1, ud2 - dodatkowe dane przekazywane do funkcji celu
-solution HJ_trial(matrix(*ff)(matrix, matrix, matrix), solution XB, double s, matrix ud1, matrix ud2)
-{
-    try
-    {
-        int n = get_dim(XB);      // Liczba zmiennych funkcji celu
-
-        matrix D = ident_mat(n);  // Macierz jednostkowa n x n
-        // Jej kolumny okre?laj? podstawowe kierunki poszukiwania.
-        //
-        // Dla dwóch zmiennych:
-        //
-        //     [1  0]
-        // D = [0  1]
-        //
-        // D[0] = (1, 0) - kierunek pierwszej wspó?rz?dnej
-        // D[1] = (0, 1) - kierunek drugiej wspó?rz?dnej
-
-        solution X;               // Punkt próbny
-
-        // Sprawdzamy kolejno ka?dy kierunek poszukiwania.
-        for (int i = 0; i < n; ++i)
-        {
-            // KROK W KIERUNKU DODATNIM
-            //
-            // Dla i = 0:
-            // X = XB + s*(1,0)
-            //
-            // Dla i = 1:
-            // X = XB + s*(0,1)
-
-            X.x = XB.x + s * D[i];
-
-            X.fit_fun(ff, ud1, ud2);  // Obliczamy warto?? funkcji w punkcie próbnym
-
-            // Je?eli warto?? funkcji jest mniejsza,
-            // przyjmujemy punkt próbny jako nowy punkt bazowy.
-            if (X.y < XB.y)
-                XB = X;
-            else
-            {
-                // KROK W KIERUNKU UJEMNYM
-                //
-                // Je?eli ruch dodatni nie poprawi? wyniku,
-                // sprawdzamy przeciwny kierunek.
-
-                X.x = XB.x - s * D[i];
-
-                X.fit_fun(ff, ud1, ud2);
-
-                // Je?eli ruch ujemny poprawi? wynik,
-                // aktualizujemy punkt bazowy.
-                if (X.y < XB.y)
-                    XB = X;
-            }
-
-            // Po sprawdzeniu jednego kierunku przechodzimy
-            // do kolejnej zmiennej.
-            //
-            // Wa?ne: je?eli znale?li?my popraw?,
-            // kolejne kroki wykonujemy ju? od nowego XB.
-        }
-
-        // Zwracamy najlepszy punkt znaleziony
-        // podczas poszukiwania próbnego.
-        return XB;
-    }
-    catch (string ex_info)
-    {
-        throw ("solution HJ_trial(...):\n" + ex_info);
-    }
-}
-
-// Funkcja pomocnicza metody Hooke'a-Jeevesa
-// HJ_trial() realizuje POSZUKIWANIE PRÓBNE.
-//
-// XB - punkt bazowy, od którego rozpoczynamy poszukiwanie
-// s  - d?ugo?? kroku
-//
-// Dla ka?dej zmiennej sprawdzamy najpierw kierunek dodatni,
-// a je?eli nie ma poprawy, kierunek ujemny.
-//
-// Dla funkcji dwóch zmiennych sprawdzamy kolejno:
-// (x1+s, x2), (x1-s, x2), (x1, x2+s), (x1, x2-s)
-//
-// Nie zawsze sprawdzane s? wszystkie cztery punkty,
-// poniewa? po znalezieniu poprawy nie sprawdzamy
-// przeciwnego kierunku dla tej samej wspó?rz?dnej.
-// Metoda Rosenbrocka (Rosen)
-// Jest to metoda bezgradientowa, która oprócz zmiany
-// d?ugo?ci kroków potrafi równie? zmienia? kierunki poszukiwania.
-//
-// W metodzie Hooke'a-Jeevesa poszukujemy wzd?u? sta?ych osi.
-// W metodzie Rosenbrocka kierunki mog? zosta? obrócone,
-// aby lepiej odpowiada?y kszta?towi optymalizowanej funkcji.
-//
-// ff      - funkcja celu
-// x0      - punkt pocz?tkowy
-// s0      - wektor pocz?tkowych d?ugo?ci kroków
-// alpha   - wspó?czynnik zwi?kszania kroku po poprawie (np. 2)
-// beta    - wspó?czynnik zmniejszania kroku po niepowodzeniu (np. 0.5)
-// epsilon - zadana dok?adno??
-// Nmax    - maksymalna liczba wywo?a? funkcji celu
-// ud1, ud2 - dodatkowe dane funkcji celu
-
-solution Rosen(matrix(*ff)(matrix, matrix, matrix), matrix x0, matrix s0, double alpha, double beta, double epsilon, int Nmax, matrix ud1, matrix ud2)
-{
-    try
-    {
-        solution Xopt;           // Obiekt przechowuj?cy wynik
-
-        Xopt.ud = trans(x0);     // Zapisujemy punkt pocz?tkowy do historii
-
-        solution XB(x0), X;
-        // XB - aktualny najlepszy punkt
-        // X  - punkt próbny
-
-        int n = get_dim(XB);     // Liczba zmiennych funkcji celu
-
-        matrix l(n, 1), p(n, 1), s(s0), D = ident_mat(n);
-        // l - suma udanych przesuni?? w poszczególnych kierunkach
-        // p - licznik nieudanych prób w poszczególnych kierunkach
-        // s - aktualne d?ugo?ci kroków (osobny krok dla ka?dej zmiennej)
-        // D - macierz kierunków poszukiwania
-        //
-        // Pocz?tkowo D jest macierz? jednostkow?,
-        // czyli poszukujemy wzd?u? osi uk?adu wspó?rz?dnych.
-        //
-        // W odró?nieniu od HJ, gdzie mamy jeden krok s,
-        // tutaj ka?dy kierunek ma w?asny krok s(i).
-
-        XB.fit_fun(ff, ud1, ud2); // Obliczamy funkcj? celu w punkcie pocz?tkowym
-
-        while (true)             // G?ówna p?tla metody Rosenbrocka
-        {
-            // ETAP 1: POSZUKIWANIE W AKTUALNYCH KIERUNKACH
-            //
-            // Sprawdzamy kolejno ka?dy z n kierunków.
-
-            for (int i = 0; i < n; ++i)
-            {
-                // Wyznaczamy nowy punkt:
-                //
-                // X = XB + s(i)*D[i]
-                //
-                // D[i] okre?la kierunek,
-                // a s(i) okre?la d?ugo?? i zwrot kroku.
-                //
-                // Ujemne s(i) oznacza ruch w przeciwn? stron?.
-
-                X.x = XB.x + s(i) * D[i];
-
-                X.fit_fun(ff, ud1, ud2); // Obliczamy funkcj? celu
-
-                if (X.y < XB.y)
-                {
-                    // SUKCES - znaleziono lepszy punkt
-
-                    XB = X;          // Aktualizujemy najlepszy punkt
-
-                    l(i) += s(i);    // Sumujemy udane przesuni?cia
-                    // w kierunku i
-
-                    s(i) *= alpha;   // Zwi?kszamy d?ugo?? kroku
-                    // w tym kierunku
-
-                    // Przyk?ad:
-                    // s(i) = 0.5, alpha = 2
-                    // nowy krok: s(i) = 1.0
-                    //
-                    // Skoro ruch poprawi? wynik,
-                    // próbujemy wykonywa? wi?ksze kroki.
-                }
-                else
-                {
-                    // NIEPOWODZENIE - nie znaleziono lepszego punktu
-
-                    ++p(i);         // Zwi?kszamy licznik niepowodze?
-
-                    s(i) *= -beta;   // Zmniejszamy d?ugo?? kroku
-                    // i zmieniamy jego znak
-
-                    // Przyk?ad:
-                    // s(i) = 1.0, beta = 0.5
-                    // nowy krok: s(i) = -0.5
-                    //
-                    // W kolejnej próbie sprawdzimy przeciwny kierunek,
-                    // wykonuj?c jednocze?nie krótszy krok.
-                }
-            }
-
-            // Zapisujemy aktualny najlepszy punkt do historii.
-            // Dla funkcji dwóch zmiennych ka?dy wiersz
-            // zawiera wspó?rz?dne (x1, x2).
-            Xopt.ud.add_row(trans(XB.x));
-
-            // ETAP 2: SPRAWDZENIE MO?LIWO?CI ZMIANY KIERUNKÓW
-            //
-            // Nowe kierunki wyznaczamy dopiero wtedy,
-            // gdy w KA?DYM kierunku wyst?pi?:
-            //
-            // - udane przesuni?cia (l(i) != 0),
-            // - nieudane próby (p(i) != 0).
-
-            bool change = true;
-
-            for (int i = 0; i < n; ++i)
-                if (l(i) == 0 || p(i) == 0)
-                {
-                    // Je?eli w którym? kierunku nie spe?niono
-                    // obu warunków, nie zmieniamy jeszcze kierunków.
-                    change = false;
+        solution X;
+        while (true) {
+            X = rand_mat(N);
+            for (int i = 0; i < N; ++i)
+                X.x(i) = (ub(i) - lb(i)) * X.x(i) + lb(i);
+            X.fit_fun(ff, ud1, ud2);
+            if (X.y < Xopt.y) {
+                Xopt = X;
+                if (Xopt.y < epsilon) {
+                    Xopt.flag = 1;
                     break;
                 }
+            }
+            if (solution::f_calls > Nmax) {
+                Xopt.flag = 0;
+                break;
+            }
+            Xopt.ud.add_row(Xopt.y);
+        }
+        Xopt.ud.add_row(Xopt.y);
+        return Xopt;
+    } catch (string ex_info) {
+        throw("solution MC(...):\n" + ex_info);
+    }
+}
 
-            if (change)
-            {
-                // ETAP 3: WYZNACZANIE NOWYCH KIERUNKÓW
-                //
-                // Budujemy nowy uk?ad kierunków poszukiwania.
-                // Wykorzystujemy informacje o udanych przesuni?ciach,
-                // zapisane w wektorze l.
 
-                matrix Q(n, n), v(n, 1);
+// ################## LAB 1 #################
+// Metoda ekspansji
+double *expansion(matrix (*ff)(matrix, matrix, matrix), double x0, double d, double alpha, int Nmax, matrix ud1,
+                  matrix ud2) {
+    try {
+        double *p = new double[2]{0, 0};
+        solution x_prev(x0), x_curr(x0 + d);
 
-                // Tworzymy pomocnicz? macierz Q.
-                // Wype?niamy jej doln? cz??? warto?ciami l(i).
-                for (int i = 0; i < n; ++i)
-                    for (int j = 0; j <= i; ++j)
-                        Q(i, j) = l(i);
+        x_prev.fit_fun(ff, ud1, ud2);
+        x_curr.fit_fun(ff, ud1, ud2);
 
-                // Przekszta?camy kierunki za pomoc? aktualnej macierzy D.
-                // Dzi?ki temu nowe kierunki uwzgl?dniaj? dotychczasowy
-                // uk?ad wspó?rz?dnych poszukiwania.
-                Q = D * Q;
+        if (x_curr.y == x_prev.y) {
+            p[0] = x_prev.x(0);
+            p[1] = x_curr.x(0);
+            if (p[0] > p[1])
+                swap(p[0], p[1]);
+            return p;
+        }
 
-                // Pierwszy nowy kierunek otrzymujemy przez
-                // normalizacj? pierwszego wektora Q.
-                //
-                // norm() oblicza d?ugo?? wektora.
-                // Dzielenie przez d?ugo?? daje wektor jednostkowy.
+        if (x_curr.y > x_prev.y) {
+            d = -d;
+            x_curr.x = x0 + d;
+            x_curr.fit_fun(ff, ud1, ud2);
 
-                v = Q[0] / norm(Q[0]);
+            if (x_curr.y >= x_prev.y) {
+                p[0] = x_curr.x(0);
+                p[1] = x0 - d;
+                if (p[0] > p[1])
+                    swap(p[0], p[1]);
+                return p;
+            }
+        }
 
-                // Zapisujemy pierwszy nowy kierunek w macierzy D.
-                D.set_col(v, 0);
+        solution x_next;
+        int i = 0;
+        while (true) {
+            if (solution::f_calls >= Nmax)
+                throw string("expansion: przekroczono maksymalna liczbe wywolan Nmax");
 
-                // Kolejne kierunki wyznaczamy metod?
-                // ortogonalizacji Grama-Schmidta.
-                //
-                // Jej zadaniem jest utworzenie wektorów:
-                // - prostopad?ych do siebie,
-                // - o d?ugo?ci równej 1.
-                //
-                // Dzi?ki temu otrzymujemy nowy uk?ad kierunków
-                // dostosowany do przebiegu dotychczasowych poszukiwa?.
+            i++;
+            x_next.x = x0 + pow(alpha, i) * d;
+            x_next.fit_fun(ff, ud1, ud2);
 
-                for (int i = 1; i < n; ++i)
-                {
-                    matrix temp(n, 1);
+            if (x_curr.y <= x_next.y)
+                break;
 
-                    // Obliczamy sum? rzutów aktualnego wektora Q[i]
-                    // na wcze?niej wyznaczone kierunki D[j].
-                    //
-                    // Odejmuj?c t? sum?, usuwamy sk?adowe
-                    // równoleg?e do poprzednich kierunków.
+            x_prev = x_curr;
+            x_curr = x_next;
+        }
 
-                    for (int j = 0; j < i; ++j)
-                        temp = temp + trans(Q[i]) * D[j] * D[j];
+        if (d > 0) {
+            p[0] = x_prev.x(0);
+            p[1] = x_next.x(0);
+        } else {
+            p[0] = x_next.x(0);
+            p[1] = x_prev.x(0);
+        }
 
-                    // Wyznaczamy sk?adow? prostopad?? do poprzednich kierunków
-                    // i normalizujemy j? do d?ugo?ci 1.
+        if (p[0] > p[1])
+            swap(p[0], p[1]);
+        return p;
+    } catch (string ex_info) {
+        throw("double* expansion(...):\n" + ex_info);
+    }
+}
 
-                    v = (Q[i] - temp) / norm(Q[i] - temp);
 
-                    // Zapisujemy nowy kierunek w odpowiedniej kolumnie D.
-                    D.set_col(v, i);
+// Metoda Fibonacciego
+solution fib(matrix (*ff)(matrix, matrix, matrix), double a, double b, double epsilon, matrix ud1, matrix ud2) {
+    try {
+        solution Xopt;
+        bool pokaz_zbieznosc = (a == -100.0 && b == 100.0);
+
+        if (pokaz_zbieznosc) {
+            cout << "\nFIBONACCI ZBIEZNOSC\n";
+            cout << "0 " << b - a << endl;
+        }
+
+        vector<double> F = {1.0, 1.0};
+
+        while (F.back() <= (b - a) / epsilon)
+            F.push_back(F.back() + F[F.size() - 2]);
+
+        int k = static_cast<int>(F.size()) - 1;
+
+        solution c, d;
+        c.x = b - (F[k - 1] / F[k]) * (b - a);
+        d.x = a + b - c.x(0);
+
+        c.fit_fun(ff, ud1, ud2);
+        d.fit_fun(ff, ud1, ud2);
+
+        for (int i = 0; i <= k - 3; ++i) {
+            if (c.y < d.y) {
+                b = d.x(0);
+                d = c;
+                c.x = b - (F[k - i - 2] / F[k - i - 1]) * (b - a);
+                c.fit_fun(ff, ud1, ud2);
+            } else {
+                a = c.x(0);
+                c = d;
+                d.x = a + b - c.x(0);
+                d.fit_fun(ff, ud1, ud2);
+            }
+            if (pokaz_zbieznosc)
+                cout << i + 1 << " " << b - a << endl;
+        }
+
+        Xopt = (c.y < d.y) ? c : d;
+        Xopt.flag = 1;
+        return Xopt;
+    } catch (string ex_info) {
+        throw("solution fib(...):\n" + ex_info);
+    }
+}
+
+
+// Metoda Lagrange'a
+solution lag(matrix (*ff)(matrix, matrix, matrix), double a, double b, double epsilon, double gamma, int Nmax,
+             matrix ud1, matrix ud2) {
+    try {
+        if (a >= b || epsilon <= 0 || gamma <= 0 || Nmax <= 0)
+            throw string("lag: niepoprawne parametry");
+
+        solution A(a), B(b), C((a + b) / 2.0), D;
+
+        A.fit_fun(ff, ud1, ud2);
+        B.fit_fun(ff, ud1, ud2);
+        C.fit_fun(ff, ud1, ud2);
+
+        double poprzednie_d = NAN;
+        bool pokaz_zbieznosc = (a == -100.0 && b == 100.0);
+        int iteracja = 0;
+
+        if (pokaz_zbieznosc) {
+            cout << "\nLAGRANGE ZBIEZNOSC\n";
+            cout << "0 " << b - a << endl;
+        }
+
+        while (true) {
+            if (solution::f_calls >= Nmax)
+                throw string("lag: przekroczono Nmax");
+
+            double av = A.x(0);
+            double bv = B.x(0);
+            double cv = C.x(0);
+
+            // Wspolczynniki interpolacji
+            double l = A.y(0) * (bv * bv - cv * cv) + B.y(0) * (cv * cv - av * av) + C.y(0) * (av * av - bv * bv);
+
+            double m = A.y(0) * (bv - cv) + B.y(0) * (cv - av) + C.y(0) * (av - bv);
+
+            if (m <= 0 || !std::isfinite(m))
+                throw string("lag: niepoprawna interpolacja");
+
+            double nowe_d = 0.5 * l / m;
+
+            if (!std::isfinite(nowe_d) || nowe_d <= av || nowe_d >= bv)
+                throw string("lag: punkt poza przedzialem");
+
+            D.x = nowe_d;
+            D.fit_fun(ff, ud1, ud2);
+
+            if (nowe_d < cv) {
+                if (D.y < C.y) {
+                    B = C;
+                    C = D;
+                } else {
+                    A = D;
                 }
-
-                // Po zmianie kierunków rozpoczynamy kolejny etap poszukiwa?.
-                //
-                // Przywracamy pocz?tkowe d?ugo?ci kroków.
-                s = s0;
-
-                // Zerujemy informacje o udanych przesuni?ciach.
-                l = matrix(n, 1);
-
-                // Zerujemy liczniki niepowodze?.
-                p = matrix(n, 1);
+            } else if (nowe_d > cv) {
+                if (D.y < C.y) {
+                    A = C;
+                    C = D;
+                } else {
+                    B = D;
+                }
+            } else {
+                C = D;
+                ++iteracja;
+                if (pokaz_zbieznosc)
+                    cout << iteracja << " " << B.x(0) - A.x(0) << endl;
+                break;
             }
 
-            // ETAP 4: SPRAWDZENIE KRYTERIÓW STOPU
+            ++iteracja;
 
-            // Szukamy najwi?kszej bezwzgl?dnej d?ugo?ci kroku.
-            //
-            // U?ywamy abs(), poniewa? krok mo?e by? ujemny.
-            // Interesuje nas jego d?ugo??, a nie zwrot.
+            if (pokaz_zbieznosc)
+                cout << iteracja << " " << B.x(0) - A.x(0) << endl;
+
+            if (B.x(0) - A.x(0) < epsilon)
+                break;
+
+            if (std::isfinite(poprzednie_d) && std::abs(nowe_d - poprzednie_d) < gamma)
+                break;
+
+            poprzednie_d = nowe_d;
+        }
+
+        solution Xopt = (D.y < C.y) ? D : C;
+        Xopt.flag = 1;
+
+        return Xopt;
+    } catch (string ex_info) {
+        throw("solution lag(...):\n" + ex_info);
+    }
+}
+
+
+// ################## LAB 2 #################
+// Metoda Hooke'a-Jeevesa
+solution HJ(matrix (*ff)(matrix, matrix, matrix), matrix x0, double s, double alpha, double epsilon, int Nmax,
+            matrix ud1, matrix ud2) {
+    try {
+        solution Xopt;
+        Xopt.ud = trans(x0);
+
+        solution XB(x0), XB_old, X;
+        XB.fit_fun(ff, ud1, ud2);
+
+        do {
+            X = HJ_trial(ff, XB, s, ud1, ud2);
+
+            if (X.y < XB.y) {
+                do {
+                    XB_old = XB;
+                    XB = X;
+                    Xopt.ud.add_row(trans(XB.x));
+
+                    X.x = 2.0 * XB.x - XB_old.x;
+                    X.fit_fun(ff, ud1, ud2);
+                    X = HJ_trial(ff, X, s, ud1, ud2);
+
+                    if (solution::f_calls > Nmax) {
+                        matrix historia = Xopt.ud;
+                        Xopt = XB;
+                        Xopt.ud = historia;
+                        Xopt.flag = 0;
+                        return Xopt;
+                    }
+
+                } while (X.y < XB.y);
+            } else {
+                s = alpha * s;
+            }
+
+            if (solution::f_calls > Nmax) {
+                matrix historia = Xopt.ud;
+                Xopt = XB;
+                Xopt.ud = historia;
+                Xopt.flag = 0;
+                return Xopt;
+            }
+
+        } while (s >= epsilon);
+
+        matrix historia = Xopt.ud;
+        Xopt = XB;
+        Xopt.ud = historia;
+        Xopt.flag = 1;
+
+        return Xopt;
+    } catch (string ex_info) {
+        throw("solution HJ(...):\n" + ex_info);
+    }
+}
+
+
+// Kroki probne metody Hooke'a-Jeevesa
+solution HJ_trial(matrix (*ff)(matrix, matrix, matrix), solution XB, double s, matrix ud1, matrix ud2) {
+    try {
+        int n = get_dim(XB);
+        matrix E = ident_mat(n);
+        solution X;
+
+        for (int j = 0; j < n; ++j) {
+            X.x = XB.x + s * E[j];
+            X.fit_fun(ff, ud1, ud2);
+
+            if (X.y < XB.y) {
+                XB = X;
+            } else {
+                X.x = XB.x - s * E[j];
+                X.fit_fun(ff, ud1, ud2);
+
+                if (X.y < XB.y) {
+                    XB = X;
+                }
+            }
+        }
+
+        return XB;
+    } catch (string ex_info) {
+        throw("solution HJ_trial(...):\n" + ex_info);
+    }
+}
+
+
+// Metoda Rosenbrocka
+solution Rosen(matrix (*ff)(matrix, matrix, matrix), matrix x0, matrix s0, double alpha, double beta, double epsilon,
+               int Nmax, matrix ud1, matrix ud2) {
+    try {
+        solution Xopt;
+        Xopt.ud = trans(x0);
+
+        solution XB(x0), X;
+        int n = get_dim(XB);
+
+        matrix D = ident_mat(n);
+        matrix lambda(n, 1);
+        matrix p(n, 1);
+        matrix s(s0);
+
+        XB.fit_fun(ff, ud1, ud2);
+
+        while (true) {
+            for (int j = 0; j < n; ++j) {
+                X.x = XB.x + s(j) * D[j];
+                X.fit_fun(ff, ud1, ud2);
+
+                if (X.y < XB.y) {
+                    XB = X;
+                    lambda(j) += s(j);
+                    s(j) *= alpha;
+                } else {
+                    ++p(j);
+                    s(j) *= -beta;
+                }
+            }
+
+            Xopt.ud.add_row(trans(XB.x));
+
+            bool change_basis = true;
+
+            for (int j = 0; j < n; ++j) {
+                if (lambda(j) == 0 || p(j) == 0) {
+                    change_basis = false;
+                    break;
+                }
+            }
+
+            if (change_basis) {
+                matrix Q(n, n), v(n, 1);
+
+                for (int j = 0; j < n; ++j) {
+                    for (int k = 0; k <= j; ++k) {
+                        Q(j, k) = lambda(j);
+                    }
+                }
+
+                Q = D * Q;
+
+                if (norm(Q[0]) > 1e-12) {
+                    v = Q[0] / norm(Q[0]);
+                    D.set_col(v, 0);
+
+                    for (int j = 1; j < n; ++j) {
+                        matrix temp(n, 1);
+
+                        for (int k = 0; k < j; ++k) {
+                            temp = temp + trans(Q[j]) * D[k] * D[k];
+                        }
+
+                        matrix pozostaly = Q[j] - temp;
+
+                        if (norm(pozostaly) > 1e-12) {
+                            v = pozostaly / norm(pozostaly);
+                            D.set_col(v, j);
+                        }
+                    }
+                }
+
+                lambda = matrix(n, 1);
+                p = matrix(n, 1);
+                s = s0;
+            }
+
+            if (solution::f_calls > Nmax) {
+                matrix historia = Xopt.ud;
+                Xopt = XB;
+                Xopt.ud = historia;
+                Xopt.flag = 0;
+                return Xopt;
+            }
 
             double max_s = abs(s(0));
 
-            for (int i = 1; i < n; ++i)
-                if (max_s < abs(s(i)))
-                    max_s = abs(s(i));
-
-            // PIERWSZE KRYTERIUM STOPU
-            // Je?eli wszystkie kroki s? mniejsze od epsilon,
-            // ko?czymy optymalizacj?.
-            //
-            // Wystarczy sprawdzi? najwi?kszy krok.
-            // Je?eli najwi?kszy jest mniejszy od epsilon,
-            // to pozosta?e równie?.
-
-            if (max_s < epsilon)
-            {
-                Xopt = XB;       // Zwracamy najlepszy znaleziony punkt
-                Xopt.flag = 1;   // Flaga 1 - prawid?owe zako?czenie
-                break;
+            for (int j = 1; j < n; ++j) {
+                if (abs(s(j)) > max_s) {
+                    max_s = abs(s(j));
+                }
             }
 
-            // DRUGIE KRYTERIUM STOPU
-            // Ko?czymy, gdy przekroczymy limit
-            // wywo?a? funkcji celu.
-
-            if (solution::f_calls > Nmax)
-            {
+            if (max_s < epsilon) {
+                matrix historia = Xopt.ud;
                 Xopt = XB;
-                Xopt.flag = 0;   // Flaga 0 - przekroczony limit
-                break;
+                Xopt.ud = historia;
+                Xopt.flag = 1;
+                return Xopt;
+            }
+        }
+    } catch (string ex_info) {
+        throw("solution Rosen(...):\n" + ex_info);
+    }
+}
+
+
+// ################## LAB 3 #################
+
+// Metoda funkcji kary.
+// Kazde minimum czastkowe liczy metoda Neldera-Meada.
+solution pen(matrix (*ff)(matrix, matrix, matrix), matrix x0, double c, double dc, double epsilon, int Nmax, matrix ud1,
+             matrix ud2) {
+    if (c <= 0.0 || dc <= 0.0 || epsilon <= 0.0 || Nmax <= 0)
+        throw string("pen: niepoprawne parametry");
+
+    const double alpha = 1.0;
+    const double beta = 0.5;
+    const double gamma = 2.0;
+    const double delta = 0.5;
+    const double s = 0.5;
+
+    solution previous(x0), current;
+
+    while (true) {
+        if (solution::f_calls >= Nmax) {
+            previous.flag = 0;
+            return previous;
+        }
+
+        current = sym_NM(ff, previous.x, s, alpha, beta, gamma, delta, epsilon, Nmax, ud1, c);
+
+        // Nie ignorujemy niepowodzenia wewnetrznej optymalizacji.
+        if (current.flag != 1) {
+            current.flag = 0;
+            return current;
+        }
+
+        if (norm(current.x - previous.x) < epsilon) {
+            current.flag = 1;
+            return current;
+        }
+
+        previous = current;
+        c *= dc;
+
+        if (!std::isfinite(c) || c <= 0.0)
+            throw string("pen: wspolczynnik kary poza zakresem");
+    }
+}
+
+
+// Metoda sympleks Neldera-Meada
+solution sym_NM(matrix (*ff)(matrix, matrix, matrix), matrix x0, double s, double alpha, double beta, double gamma,
+                double delta, double epsilon, int Nmax, matrix ud1, matrix ud2) {
+    if (s <= 0 || epsilon <= 0 || Nmax <= 0)
+        throw string("sym_NM: niepoprawne parametry");
+
+    const int n = get_len(x0);
+    const int N = n + 1;
+
+    matrix D = ident_mat(n);
+    std::vector<solution> S(N);
+
+    auto evaluate = [&](solution &point) {
+        point.fit_fun(ff, ud1, ud2);
+
+        if (!std::isfinite(m2d(point.y)))
+            point.y = 1e15;
+    };
+
+    // Tworzenie sympleksu
+    S[0].x = x0;
+    evaluate(S[0]);
+
+    for (int i = 1; i < N; ++i) {
+        S[i].x = x0 + s * D[i - 1];
+        evaluate(S[i]);
+    }
+
+    while (true) {
+        // Wyznaczamy najlepszy i najgorszy wierzcholek.
+        // Indeksy sa rozne nawet przy remisie.
+        std::vector<int> order(N);
+
+        for (int i = 0; i < N; ++i)
+            order[i] = i;
+
+        std::sort(order.begin(), order.end(), [&](int a, int b) { return m2d(S[a].y) < m2d(S[b].y); });
+
+        const int best = order.front();
+        const int worst = order.back();
+
+        if (solution::f_calls >= Nmax) {
+            solution result = S[best];
+            result.flag = 0;
+            return result;
+        }
+
+        // Kryterium stopu
+        double span = 0.0;
+
+        for (int i = 0; i < N; ++i)
+            span = std::max(span, norm(S[i].x - S[best].x));
+
+        if (span < epsilon) {
+            solution result = S[best];
+            result.flag = 1;
+            return result;
+        }
+
+        // Srodek ciezkosci bez najgorszego wierzcholka
+        matrix centroid(n, 1);
+
+        for (int i = 0; i < N; ++i)
+            if (i != worst)
+                centroid = centroid + S[i].x;
+
+        centroid = centroid / double(n);
+
+        // Odbicie
+        solution reflection;
+        reflection.x = centroid + alpha * (centroid - S[worst].x);
+        evaluate(reflection);
+
+        if (reflection.y < S[best].y) {
+            // Ekspansja
+            solution expansion;
+            expansion.x = centroid + gamma * (reflection.x - centroid);
+            evaluate(expansion);
+
+            S[worst] = (expansion.y < reflection.y) ? expansion : reflection;
+        } else if (reflection.y < S[worst].y) {
+            S[worst] = reflection;
+        } else {
+            // Zawezenie
+            solution contraction;
+            contraction.x = centroid + beta * (S[worst].x - centroid);
+            evaluate(contraction);
+
+            if (contraction.y < S[worst].y) {
+                S[worst] = contraction;
+            } else {
+                // Redukcja sympleksu
+                for (int i = 0; i < N; ++i) {
+                    if (i == best)
+                        continue;
+
+                    S[i].x = S[best].x + delta * (S[i].x - S[best].x);
+
+                    evaluate(S[i]);
+                }
             }
         }
 
-        return Xopt;             // Zwracamy wynik optymalizacji
+        // Po zmianie sympleksu indeksy zostana
+        // wyznaczone ponownie w nastepnej iteracji.
+    }
+}
+
+
+// ################## KOLEJNE LABORATORIA ##################
+/*
+solution CG(matrix(*ff)(matrix, matrix, matrix), matrix(*gf)(matrix, matrix, matrix), matrix x0, double h0, double
+epsilon, int Nmax, matrix ud1, matrix ud2)
+{
+    try
+    {
+       solution Xopt;
+       //Tu wpisz kod funkcji
+
+       return Xopt;
     }
     catch (string ex_info)
     {
-        // Obs?uga b??dów wyst?puj?cych podczas dzia?ania Rosen().
-        throw ("solution Rosen(...):\n" + ex_info);
+       throw ("solution CG(...):\n" + ex_info);
     }
 }
 
-solution pen(matrix(*ff)(matrix, matrix, matrix), matrix x0, double c, double dc, double epsilon, int Nmax, matrix ud1, matrix ud2)
-{
-	try {
-		solution Xopt;
-		//Tu wpisz kod funkcji
-		
-
-
-
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution pen(...):\n" + ex_info);
-	}
-}
-
-solution sym_NM(matrix(*ff)(matrix, matrix, matrix), matrix x0, double s, double alpha, double beta, double gamma, double delta, double epsilon, int Nmax, matrix ud1, matrix ud2)
-{
-	try
-	{
-		solution Xopt;
-		//Tu wpisz kod funkcji
-
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution sym_NM(...):\n" + ex_info);
-	}
-}
-
-solution SD(matrix(*ff)(matrix, matrix, matrix), matrix(*gf)(matrix, matrix, matrix), matrix x0, double h0, double epsilon, int Nmax, matrix ud1, matrix ud2)
-{
-	try
-	{
-		solution Xopt;
-		//Tu wpisz kod funkcji
-
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution SD(...):\n" + ex_info);
-	}
-}
-
-solution CG(matrix(*ff)(matrix, matrix, matrix), matrix(*gf)(matrix, matrix, matrix), matrix x0, double h0, double epsilon, int Nmax, matrix ud1, matrix ud2)
-{
-	try
-	{
-		solution Xopt;
-		//Tu wpisz kod funkcji
-
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution CG(...):\n" + ex_info);
-	}
-}
-
 solution Newton(matrix(*ff)(matrix, matrix, matrix), matrix(*gf)(matrix, matrix, matrix),
-	matrix(*Hf)(matrix, matrix, matrix), matrix x0, double h0, double epsilon, int Nmax, matrix ud1, matrix ud2)
+    matrix(*Hf)(matrix, matrix, matrix), matrix x0, double h0, double epsilon, int Nmax, matrix ud1, matrix ud2)
 {
-	try
-	{
-		solution Xopt;
-		//Tu wpisz kod funkcji
+    try
+    {
+       solution Xopt;
+       //Tu wpisz kod funkcji
 
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution Newton(...):\n" + ex_info);
-	}
+       return Xopt;
+    }
+    catch (string ex_info)
+    {
+       throw ("solution Newton(...):\n" + ex_info);
+    }
 }
 
-solution golden(matrix(*ff)(matrix, matrix, matrix), double a, double b, double epsilon, int Nmax, matrix ud1, matrix ud2)
+solution golden(matrix(*ff)(matrix, matrix, matrix), double a, double b, double epsilon, int Nmax, matrix ud1, matrix
+ud2)
 {
-	try
-	{
-		solution Xopt;
-		//Tu wpisz kod funkcji
+    try
+    {
+       solution Xopt;
+       //Tu wpisz kod funkcji
 
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution golden(...):\n" + ex_info);
-	}
+       return Xopt;
+    }
+    catch (string ex_info)
+    {
+       throw ("solution golden(...):\n" + ex_info);
+    }
+}
+*/
+
+
+solution Powell(matrix (*ff)(matrix, matrix, matrix), matrix x0, double epsilon, int Nmax, matrix ud1, matrix ud2) {
+    try {
+        solution Xopt;
+        // Tu wpisz kod funkcji
+
+        return Xopt;
+    } catch (string ex_info) {
+        throw("solution Powell(...):\n" + ex_info);
+    }
 }
 
-solution Powell(matrix(*ff)(matrix, matrix, matrix), matrix x0, double epsilon, int Nmax, matrix ud1, matrix ud2)
-{
-	try
-	{
-		solution Xopt;
-		//Tu wpisz kod funkcji
+solution EA(matrix (*ff)(matrix, matrix, matrix), int N, matrix lb, matrix ub, int mi, int lambda, matrix sigma0,
+            double epsilon, int Nmax, matrix ud1, matrix ud2) {
+    try {
+        solution Xopt;
+        // Tu wpisz kod funkcji
 
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution Powell(...):\n" + ex_info);
-	}
+        return Xopt;
+    } catch (string ex_info) {
+        throw("solution EA(...):\n" + ex_info);
+    }
 }
 
-solution EA(matrix(*ff)(matrix, matrix, matrix), int N, matrix lb, matrix ub, int mi, int lambda, matrix sigma0, double epsilon, int Nmax, matrix ud1, matrix ud2)
-{
-	try
-	{
-		solution Xopt;
-		//Tu wpisz kod funkcji
 
-		return Xopt;
-	}
-	catch (string ex_info)
-	{
-		throw ("solution EA(...):\n" + ex_info);
-	}
+// ################## LAB 4 ##################
+
+// Metoda najszybszego spadku.
+solution SD(matrix (*ff)(matrix, matrix, matrix), matrix (*gf)(matrix, matrix, matrix),
+            matrix x0, double h0, double epsilon, int Nmax, matrix ud1, matrix ud2) {
+    solution current(x0), result(x0);
+    result.ud = trans(x0);
+    matrix P(get_len(x0), 2);
+    while (true) {
+        if (solution::f_calls >= Nmax || solution::g_calls >= Nmax) {
+            result.x = current.x;
+            result.y = ff(current.x, ud1, ud2);
+            result.flag = 0;
+            return result;
+        }
+        matrix d = -current.grad(gf, ud1, ud2);
+        if (!std::isfinite(norm(d))) {
+            result.x = current.x;
+            result.y = 1e15;
+            result.flag = 0;
+            return result;
+        }
+        if (norm(d) < 1e-12) {
+            result.x = current.x;
+            result.y = ff(current.x, ud1, ud2);
+            result.flag = 1;
+            return result;
+        }
+        double step = h0;
+        if (h0 < 0.0) {
+            P.set_col(current.x, 0);
+            P.set_col(d, 1);
+            double* ab = nullptr;
+            try {
+                ab = expansion(ff, 0.0, 1.0, 1.2, Nmax, ud1, P);
+                solution optimum = golden(ff, ab[0], ab[1], epsilon, Nmax, ud1, P);
+                step = optimum.x(0);
+                delete[] ab;
+                ab = nullptr;
+                if (optimum.flag != 1) {
+                    result.x = current.x;
+                    result.y = ff(current.x, ud1, ud2);
+                    result.flag = 0;
+                    return result;
+                }
+            } catch (const std::string&) {
+                delete[] ab;
+                if (solution::f_calls >= Nmax) {
+                    result.x = current.x;
+                    result.y = ff(current.x, ud1, ud2);
+                    result.flag = 0;
+                    return result;
+                }
+                throw;
+            }
+        }
+        matrix next = current.x + step * d;
+        result.ud.add_row(trans(next));
+        if (norm(next - current.x) < epsilon) {
+            result.x = next;
+            result.y = ff(next, ud1, ud2);
+            result.flag = 1;
+            return result;
+        }
+        current.x = next;
+    }
+}
+
+// Fletcher-Reeves (gradienty sprzezone).
+solution CG(matrix (*ff)(matrix, matrix, matrix), matrix (*gf)(matrix, matrix, matrix),
+            matrix x0, double h0, double epsilon, int Nmax, matrix ud1, matrix ud2) {
+    solution current(x0), result(x0);
+    result.ud = trans(x0);
+    matrix P(get_len(x0), 2);
+    matrix g = current.grad(gf, ud1, ud2);
+    matrix d = -g;
+    int iteration = 0;
+    while (true) {
+        if (solution::f_calls >= Nmax || solution::g_calls >= Nmax) {
+            result.x = current.x;
+            result.y = ff(current.x, ud1, ud2);
+            result.flag = 0;
+            return result;
+        }
+        if (norm(g) < 1e-12) {
+            result.x = current.x;
+            result.y = ff(current.x, ud1, ud2);
+            result.flag = 1;
+            return result;
+        }
+        // Restart po n iteracjach lub gdy kierunek przestal byc spadkowy.
+        matrix inner = trans(g) * d;
+        if (m2d(inner) >= 0.0 || iteration % get_len(x0) == 0)
+            d = -g;
+        double step = h0;
+        if (h0 < 0.0) {
+            P.set_col(current.x, 0);
+            P.set_col(d, 1);
+            double* ab = nullptr;
+            try {
+                ab = expansion(ff, 0.0, 1.0, 1.2, Nmax, ud1, P);
+                solution optimum = golden(ff, ab[0], ab[1], epsilon, Nmax, ud1, P);
+                step = optimum.x(0);
+                delete[] ab;
+                ab = nullptr;
+                if (optimum.flag != 1) {
+                    result.x = current.x;
+                    result.y = ff(current.x, ud1, ud2);
+                    result.flag = 0;
+                    return result;
+                }
+            } catch (const std::string&) {
+                delete[] ab;
+                if (solution::f_calls >= Nmax) {
+                    result.x = current.x;
+                    result.y = ff(current.x, ud1, ud2);
+                    result.flag = 0;
+                    return result;
+                }
+                throw;
+            }
+        }
+        matrix next = current.x + step * d;
+        result.ud.add_row(trans(next));
+        if (norm(next - current.x) < epsilon) {
+            result.x = next;
+            result.y = ff(next, ud1, ud2);
+            result.flag = 1;
+            return result;
+        }
+        current.x = next;
+        matrix new_gradient = current.grad(gf, ud1, ud2);
+        double old_norm_sq = pow(norm(g), 2);
+        double beta = (old_norm_sq > 1e-25) ? pow(norm(new_gradient), 2) / old_norm_sq : 0.0;
+        d = -new_gradient + beta * d;
+        g = new_gradient;
+        ++iteration;
+    }
+}
+
+// Metoda Newtona.
+solution Newton(matrix (*ff)(matrix, matrix, matrix), matrix (*gf)(matrix, matrix, matrix),
+                matrix (*Hf)(matrix, matrix, matrix), matrix x0, double h0,
+                double epsilon, int Nmax, matrix ud1, matrix ud2) {
+    solution current(x0), result(x0);
+    result.ud = trans(x0);
+    matrix P(get_len(x0), 2);
+    while (true) {
+        if (solution::f_calls >= Nmax || solution::g_calls >= Nmax || solution::H_calls >= Nmax) {
+            result.x = current.x;
+            result.y = ff(current.x, ud1, ud2);
+            result.flag = 0;
+            return result;
+        }
+        matrix g = current.grad(gf, ud1, ud2);
+        if (norm(g) < 1e-12) {
+            result.x = current.x;
+            result.y = ff(current.x, ud1, ud2);
+            result.flag = 1;
+            return result;
+        }
+        matrix d = -g;
+        try {
+            matrix candidate = -inv(current.hess(Hf, ud1, ud2)) * g;
+            if (m2d(trans(g) * candidate) < 0 && std::isfinite(norm(candidate)))
+                d = candidate;
+        } catch (const std::string&) { /* fallback na najszybszy spadek */ }
+        double step = h0;
+        if (h0 < 0.0) {
+            P.set_col(current.x, 0);
+            P.set_col(d, 1);
+            double* ab = nullptr;
+            try {
+                ab = expansion(ff, 0.0, 1.0, 1.2, Nmax, ud1, P);
+                solution optimum = golden(ff, ab[0], ab[1], epsilon, Nmax, ud1, P);
+                step = optimum.x(0);
+                delete[] ab;
+                ab = nullptr;
+                if (optimum.flag != 1) {
+                    result.x = current.x;
+                    result.y = ff(current.x, ud1, ud2);
+                    result.flag = 0;
+                    return result;
+                }
+            } catch (const std::string&) {
+                delete[] ab;
+                if (solution::f_calls >= Nmax) {
+                    result.x = current.x;
+                    result.y = ff(current.x, ud1, ud2);
+                    result.flag = 0;
+                    return result;
+                }
+                throw;
+            }
+        }
+        matrix next = current.x + step * d;
+        result.ud.add_row(trans(next));
+        if (norm(next - current.x) < epsilon) {
+            result.x = next;
+            result.y = ff(next, ud1, ud2);
+            result.flag = 1;
+            return result;
+        }
+        current.x = next;
+    }
+}
+
+// Metoda zlotego podzialu.
+solution golden(matrix (*ff)(matrix, matrix, matrix), double a, double b,
+                double epsilon, int Nmax, matrix ud1, matrix ud2) {
+    if (!(a < b) || epsilon <= 0.0)
+        throw std::string("golden: niepoprawne parametry");
+    const double alpha = (std::sqrt(5.0) - 1.0) / 2.0;
+    solution C(b - alpha * (b - a)), D(a + alpha * (b - a));
+    solution result((a + b) / 2.0);
+    if (solution::f_calls + 2 > Nmax) {
+        result.flag = 0;
+        return result;
+    }
+    C.fit_fun(ff, ud1, ud2);
+    D.fit_fun(ff, ud1, ud2);
+    while (b - a >= epsilon) {
+        if (solution::f_calls >= Nmax) {
+            result.x = (C.y < D.y) ? C.x : D.x;
+            result.y = (C.y < D.y) ? C.y : D.y;
+            result.flag = 0;
+            return result;
+        }
+        if (C.y < D.y) {
+            b = D.x(0);
+            D = C;
+            C.x = b - alpha * (b - a);
+            C.fit_fun(ff, ud1, ud2);
+        } else {
+            a = C.x(0);
+            C = D;
+            D.x = a + alpha * (b - a);
+            D.fit_fun(ff, ud1, ud2);
+        }
+    }
+    result.x = (a + b) / 2.0;
+    if (solution::f_calls < Nmax)
+        result.fit_fun(ff, ud1, ud2);
+    else
+        result.y = (C.y < D.y) ? C.y : D.y;
+    result.flag = 1;
+    return result;
 }
